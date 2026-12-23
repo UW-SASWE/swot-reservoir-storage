@@ -8,8 +8,8 @@ authors:
     affiliation: "SASWE, Department of Civil and Environmental Engineering, University of Washington"
 repository-code: "https://github.com/UW-SASWE/swot-reservoir-storage"
 license: MIT
-version: 0.1.1
-date-released: "2026-10-09"
+version: 0.2.0
+date-released: "2026-12-22"
 doi: "10.5281/zenodo.23270504"
 abstract: >-
   Code for three analyses quantifying what the Surface Water and Ocean Topography (SWOT)
@@ -23,7 +23,7 @@ references:
       - given-names: Mridul
         family-names: Sharma
         affiliation: "SASWE, Department of Civil and Environmental Engineering, University of Washington"
-    doi: "10.5281/zenodo.23248841"
+    doi: "10.5281/zenodo.23248840"
     year: 2026
-    version: "1"
+    version: "0.3.0"
     license: CC-BY-4.0

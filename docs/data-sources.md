@@ -15,14 +15,14 @@ Identifiers, papers, licences and how each was confirmed are in `sources.yaml` (
 `checked: "no"` are still to be confirmed.
 
 The products this repository generates, with the trained model, are archived at
-<https://doi.org/10.5281/zenodo.23248841>.
+<https://doi.org/10.5281/zenodo.23248840>.
 
 ## Observations
 
 | Key in `paths.yaml` | Dataset | Where from |
 |---|---|---|
 | `swot_granules` | SWOT Level-2 Lake Single-Pass (L2_HR_LakeSP): water-surface elevation and area per pass | NASA PO.DAAC, via the Hydrocron API. Needs an Earthdata login in `~/.netrc`. |
-| `hls_area` | Harmonized Landsat and Sentinel-2 optical water area | Derived via Google Earth Engine; needs `earthengine authenticate` |
+| `hls_area` | Harmonized Landsat and Sentinel-2 optical water area | HLSL30/HLSS30 v2.0 from NASA LP DAAC via earthaccess (Earthdata login) |
 | `tmsos_area` | TMS-OS fused optical + Sentinel-1 surface area | Produced by the RAT 3.0 package (Das et al., 2022; Minocha et al., 2023) |
 | `gsw_monthly` | JRC Global Surface Water monthly history, 1984– | Pekel et al. (2016), via Google Earth Engine |
 | `sar_area` | Sentinel-1 surface area | Google Earth Engine. Optional: tested and not adopted. |
@@ -34,7 +34,7 @@ The products this repository generates, with the trained model, are archived at
 |---|---|---|
 | `pld` | SWOT Prior Lake Database | NASA/CNES. Supplies reservoir coordinates and the `lake_id` join key. |
 | `global_universe` | Reservoir universe with SWOT coverage tiers | Built by this repository from Global Dam Watch + PLD |
-| `srtm_aec` | Area-elevation curves from SRTM | Produced by the RAT package from SRTM |
+| `srtm_aec` | Area-elevation curves from SRTM | Produced by the RAT package from NASA SRTM Global 1 arc-second V3 (Farr et al., 2007); MERIT DEM for the dam-bottom elevation |
 | `insitu` | Gauge records, unified schema | See below |
 
 ### In-situ gauge records

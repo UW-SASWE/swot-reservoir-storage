@@ -14,10 +14,10 @@ observations:
     name: SWOT Level 2 Lake Single-Pass Vector data product (L2_HR_LakeSP)
     used_by: [swotnow, swotrace, global_uncertainty]
     access: NASA PO.DAAC, through the Hydrocron API or Earthdata search; Earthdata login required
-    identifier: https://doi.org/10.5067/SWOT-LAKESP-2.0
-    version_used: null          # record the version of the collection actually downloaded
+    identifier: https://doi.org/10.5067/SWOT-LAKESP-D
+    version_used: "D (Hydrocron). About 5% of SWOTNOW pass rows (103 reservoirs, records ending 2024) were downloaded earlier and likely come from version C, which Hydrocron no longer serves"
     licence: null
-    checked: "2026-10-07, web search (collection DOI for version 2.0)"
+    checked: "2026-12, NASA CMR (Version D DOI); cached files compared with current D for 50 lakes"
 
   - key: pld
     name: SWOT Prior Lake Database (PLD)
@@ -48,9 +48,10 @@ observations:
   - key: hls_area
     name: Harmonized Landsat and Sentinel-2 optical water area
     used_by: [swotnow]
-    access: derived through Google Earth Engine; needs `earthengine authenticate`
-    identifier: null
-    checked: "no"
+    access: NASA LP DAAC through earthaccess (Earthdata login), HLSL30 and HLSS30 version 2.0
+    identifier: [https://doi.org/10.5067/HLS/HLSL30.002, https://doi.org/10.5067/HLS/HLSS30.002]
+    version_used: "2.0 (HLSL30 2015-01-01 to 2026-08-02; HLSS30 2015-11-28 to 2026-08-02)"
+    checked: "2026-12, NASA CMR"
 
   - key: sar_area
     name: Sentinel-1 surface area
@@ -78,9 +79,11 @@ observations:
   - key: srtm_aec
     name: Area-elevation curves from SRTM
     used_by: [swotnow, swotrace]
-    access: produced with the RAT 3.0 package from SRTM
-    identifier: null
-    checked: "no"
+    access: produced with the RAT 3.0 package from NASA SRTM Global 1 arc-second V3 (Earth Engine asset USGS/SRTMGL1_003); RAT estimates the dam-bottom elevation used below the water surface from MERIT DEM v1.0.3 (Earth Engine asset MERIT/DEM/v1_0_3)
+    identifier: https://doi.org/10.5067/MEASURES/SRTM/SRTMGL1.003
+    paper: https://doi.org/10.1029/2005RG000183   # Farr et al. 2007, Reviews of Geophysics
+    version_used: "SRTMGL1 V3"
+    checked: "2026-12-22, asset id read from RAT ee_utils/ee_aec_file_creator.py; citation from the Earth Engine catalog page. MERIT identifier not yet recorded"
 
 reservoir_inventories:
   - key: global_universe

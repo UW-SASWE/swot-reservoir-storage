@@ -21,3 +21,11 @@ confidence:
   # Tier boundaries on the SD of SWOT-era water-surface elevation (m).
   wse_std_low_mid: 1.61
   wse_std_mid_high: 3.73
+
+floor_extension:
+  # Months whose area is below the relation's lowest area (low-water months) are filled by extending the
+  # relation downward: elevation taken as a straight line in area, fitted to the lowest `fit_fraction` of
+  # the relation's area range (at least `min_points` points), then storage integrated down from the floor.
+  fit_fraction: 0.20
+  min_points: 5
+  median_window: 3     # v5.1: area of extended months replaced by the centred 3-month median (0 = off, v5)

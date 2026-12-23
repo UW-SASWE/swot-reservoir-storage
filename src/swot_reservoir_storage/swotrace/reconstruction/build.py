@@ -33,6 +33,17 @@ DATUM SIGN
     swot_datum_shift returns d = median(h_srtm(a) - h_swot(a)), so SRTM reads HIGHER than
     SWOT by d, and the SRTM elevation matching a SWOT-frame elevation g is (g + d).
 
+LOW-WATER MONTHS (product v5, code v0.2.0)
+    Months whose area falls below the curve's lowest area are filled by extending the curve
+    downward: elevation linear in area over the lowest `floor_extension.fit_fraction` of the
+    curve's area range, storage integrated down from the floor. No gauge information is used.
+    Extended months carry `extended = True`; every other month is unchanged.
+
+LOW-WATER MONTH CLEANING (product v5.1)
+    Before an extended month is converted, its area is replaced by the centred median of that month
+    and its two neighbours (`floor_extension.median_window` = 3; at least 2 months present). Isolated
+    one-month dips in low-water area are mostly satellite errors. In-range months are unchanged.
+
 Output goes under work_dir/swotrace (see config/paths.yaml).
 """
 import os
@@ -350,9 +361,102 @@ def area_series(lid):
         return None, None
     return d.set_index("month")["gsw_water_area_km2"], "gsw_raw"
 
+# ── v5: extension below the curve's floor ───────────────────────────────────────
+
+EXT_FRAC = float(_CFG.floor_extension.fit_fraction)
+EXT_MIN_PTS = int(_CFG.floor_extension.min_points)
+MED_WINDOW = int(getattr(_CFG.floor_extension, "median_window", 0) or 0)   # v5.1: 3; 0 reproduces v5
+
+
+def floor_extension(gh_s, a_hs, s_hs, a_targets):
+    """Storage below the curve's floor for the areas in `a_targets` (all < floor).
+
+    Elevation is taken as linear in area over the lowest EXT_FRAC of the curve's area range;
+    storage is then S_floor - integral of A dh from the target area up to the floor.
+    With h = h_floor - m (A_floor - a):  S(a) = S_floor - (m/2) (A_floor^2 - a^2).
+    Returns (storage array or None, slope m in metres per km2 or nan).
+    """
+    o = np.argsort(a_hs)
+    A, h, S = a_hs[o], gh_s[o], s_hs[o]
+    m_ = A <= A[0] + EXT_FRAC * (A[-1] - A[0])
+    if m_.sum() < EXT_MIN_PTS:
+        m_ = np.zeros(len(A), bool); m_[:EXT_MIN_PTS] = True
+    slope = float(np.polyfit(A[m_], h[m_], 1)[0])
+    if not np.isfinite(slope) or slope <= 0:
+        return None, np.nan
+    a0, s0 = float(A[0]), float(S[0])
+    a = np.asarray(a_targets, float)
+    return s0 - 0.5 * slope * (a0 ** 2 - a ** 2), slope
+
+
 # ── build ───────────────────────────────────────────────────────────────────────
 
+def build_one(args):
+    """One reservoir -> (curve rows, series rows, meta dict or None, log dict)."""
+    lid, wse_std, gate1 = args
+    built = build_hybrid_curve(lid)
+    if built is None:
+        return [], [], None, dict(lake_id=lid, status="curve_build_failed")
+    gh, a_h, s_h, d_shift, scale, band_frac, srtm_cover = built
+    area_s, src = area_series(lid)
+    if area_s is None:
+        return [], [], None, dict(lake_id=lid, status="no_area")
+    swc = swot_curve_combined(lid)
+    lo_b, hi_b = float(swc[0].min()), float(swc[0].max())
+
+    av = area_s.values.astype(float)
+    a_lo, a_hi = float(a_h.min()), float(a_h.max())
+    below, above = av < a_lo, av > a_hi
+    in_range = ~(below | above)
+    st = np.full(len(av), np.nan)
+    if in_range.any():
+        st[in_range] = np.interp(av[in_range], a_h, s_h)
+    # v5: extension below the floor
+    extended = np.zeros(len(av), bool)
+    slope = np.nan
+    ext_curve = []
+    if below.any():
+        # v5.1: centred median of the area over `floor_extension.median_window` calendar months, applied to
+        # extended months only (which months are extended is still decided on the raw area).
+        a_use = av
+        if MED_WINDOW:
+            cal = pd.to_datetime(pd.Index(area_s.index) + "-01")
+            full = pd.Series(av, index=cal).reindex(pd.date_range(cal.min(), cal.max(), freq="MS"))
+            mm = full.rolling(MED_WINDOW, center=True, min_periods=2).median().reindex(cal).values
+            a_use = av.copy(); okm = below & np.isfinite(mm); a_use[okm] = mm[okm]
+        s_ext, slope = floor_extension(gh, a_h, s_h, np.minimum(a_use[below], a_lo))
+        if s_ext is not None:
+            st[below] = s_ext
+            extended[below] = True
+            # curve rows for the extension, down to the lowest area actually observed
+            ga = np.linspace(float(av[below].min()), a_lo, 25)[:-1]
+            se, _ = floor_extension(gh, a_h, s_h, ga)
+            h0 = float(gh[np.argmin(a_h)])
+            ext_curve = [(lid, h0 - slope * (a_lo - g), g, x, "extended_below_floor") for g, x in zip(ga, se)]
+
+    curve_rows = ext_curve + [(lid, h_i, a_i, s_i, "swot_constrained" if lo_b <= h_i <= hi_b else "srtm_derived")
+                              for h_i, a_i, s_i in zip(gh, a_h, s_h)]
+    series_rows = [(lid, month, float(s_i), float(a_i), bool(ok), bool(ex))
+                   for month, s_i, a_i, ok, ex in zip(area_s.index, st, av, in_range, extended)]
+    s_valid = st[in_range]
+    storage_std = float(np.std(s_valid)) if in_range.sum() > 1 else 0.0
+    frac_in = float(in_range.mean())
+    meta = dict(
+        lake_id=lid, wse_std=wse_std, confidence_tier=confidence_tier(wse_std),
+        gate1_pass=bool(gate1), area_source=src,
+        swot_datum_shift_m=d_shift, swot_area_scale=scale,
+        swot_band_frac_of_curve=band_frac, srtm_cover_of_swot_band=srtm_cover,
+        n_months=len(area_s), frac_in_range=frac_in,
+        frac_below_floor=float(below.mean()), frac_above_ceiling=float(above.mean()),
+        frac_extended=float(extended.mean()), ext_slope_m_per_km2=slope,
+        curve_area_min=a_lo, curve_area_max=a_hi, storage_std=storage_std,
+        quality_ok=bool(frac_in >= 0.5 and storage_std > 0 and 0.1 < scale < 10.0),
+    )
+    return curve_rows, series_rows, meta, dict(lake_id=lid, status="ok")
+
+
 def main():
+    from multiprocessing import Pool
     ht = pd.read_csv(HYPS, dtype={"lake_id": str})
     gu = pd.read_csv(UNIV, dtype={"lake_id": str}, low_memory=False)
     gu = gu.dropna(subset=["lake_id"]).drop_duplicates("lake_id")
@@ -368,56 +472,29 @@ def main():
           f"({sum(gate1.values())} Gate-1, {len(lids)-sum(gate1.values())} added by v4)", flush=True)
 
     curve_rows, ts_rows, meta_rows, log_rows = [], [], [], []
-    for i, lid in enumerate(lids, 1):
-        built = build_hybrid_curve(lid)
-        if built is None:
-            log_rows.append(dict(lake_id=lid, status="curve_build_failed")); continue
-        gh, a_h, s_h, d_shift, scale, band_frac, srtm_cover = built
-        area_s, src = area_series(lid)
-        if area_s is None:
-            log_rows.append(dict(lake_id=lid, status="no_area")); continue
+    with Pool(int(os.environ.get("SWOTRACE_WORKERS", "48"))) as pool:
+        for k, (c, t, me, lg) in enumerate(pool.imap(build_one, [(l, wse_map[l], gate1[l]) for l in lids],
+                                                      chunksize=8), 1):
+            curve_rows += c; ts_rows += t; log_rows.append(lg)
+            if me is not None:
+                meta_rows.append(me)
+            if k % 1000 == 0:
+                print(f"  ...{k}/{len(lids)}, {len(meta_rows)} shipped", flush=True)
 
-        for h_i, a_i, s_i in zip(gh, a_h, s_h):
-            curve_rows.append((lid, h_i, a_i, s_i))
-        av = area_s.values.astype(float)
-        a_lo, a_hi = float(a_h.min()), float(a_h.max())
-        below, above = av < a_lo, av > a_hi
-        in_range = ~(below | above)
-        st = np.full(len(av), np.nan)
-        if in_range.any():
-            st[in_range] = np.interp(av[in_range], a_h, s_h)
-        for month, s_i, a_i, ok in zip(area_s.index, st, av, in_range):
-            ts_rows.append((lid, month, float(s_i), float(a_i), bool(ok)))
-
-        s_valid = st[in_range]
-        storage_std = float(np.std(s_valid)) if in_range.sum() > 1 else 0.0
-        frac_in = float(in_range.mean())
-        meta_rows.append(dict(
-            lake_id=lid, wse_std=wse_map[lid], confidence_tier=confidence_tier(wse_map[lid]),
-            gate1_pass=bool(gate1[lid]), area_source=src,
-            swot_datum_shift_m=d_shift, swot_area_scale=scale,
-            swot_band_frac_of_curve=band_frac, srtm_cover_of_swot_band=srtm_cover,
-            n_months=len(area_s), frac_in_range=frac_in,
-            frac_below_floor=float(below.mean()), frac_above_ceiling=float(above.mean()),
-            curve_area_min=a_lo, curve_area_max=a_hi, storage_std=storage_std,
-            quality_ok=bool(frac_in >= 0.5 and storage_std > 0 and 0.1 < scale < 10.0),
-        ))
-        log_rows.append(dict(lake_id=lid, status="ok"))
-        if i % 1000 == 0:
-            print(f"  ...{i}/{len(lids)}, {len(meta_rows)} shipped", flush=True)
-
-    pd.DataFrame(curve_rows, columns=["lake_id", "h_m", "area_km2", "storage_mcm"]
+    pd.DataFrame(curve_rows, columns=["lake_id", "h_m", "area_km2", "storage_mcm", "segment"]
                  ).to_parquet(OUT_DIR / "aev_curves.parquet", index=False)
-    pd.DataFrame(ts_rows, columns=["lake_id", "month", "storage_mcm", "area_km2_input", "in_range"]
+    pd.DataFrame(ts_rows, columns=["lake_id", "month", "storage_mcm", "area_km2_input", "in_range", "extended"]
                  ).to_parquet(OUT_DIR / "storage_timeseries.parquet", index=False)
     meta = pd.DataFrame(meta_rows); meta.to_parquet(OUT_DIR / "reservoir_metadata.parquet", index=False)
     log = pd.DataFrame(log_rows); log.to_csv(OUT_DIR / "build_log.csv", index=False)
 
-    print("\n=== v4 build complete ===")
+    print("\n=== v5 build complete ===")
     print(f"Target {len(lids)} | shipped {len(meta)} ({len(meta)/len(lids)*100:.1f}%)")
     print(log["status"].value_counts().to_string())
     print("\nArea source:"); print(meta["area_source"].value_counts().to_string())
-    print(f"\nMonths retained: {meta.n_months.sum():,}")
+    print(f"\nMonths retained: {len(ts_rows):,}")
+    print(f"Months with storage: v4-style in range {int(sum(r[4] for r in ts_rows)):,}, "
+          f"extended {int(sum(r[5] for r in ts_rows)):,}")
     print("\nConfidence tiers:"); print(meta["confidence_tier"].value_counts().to_string())
 
 

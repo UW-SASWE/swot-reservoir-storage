@@ -12,4 +12,4 @@ Nothing here contains an absolute path. Every input is resolved through
 `common.paths`, which reads `config/paths.yaml`. Run `scripts/check_paths.py`
 first to see what is wired up.
 """
-__version__ = "0.1.0"
+__version__ = "0.2.0"

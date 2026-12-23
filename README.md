@@ -26,7 +26,7 @@ instrument constrains the elevation of a reservoir bed.
 ## Data and trained model
 
 The trained SWOTNOW model, the SWOTRACE and global-uncertainty products and the evaluation tables are
-archived at <https://doi.org/10.5281/zenodo.23248841> (CC BY 4.0). Inputs from other providers are
+archived at <https://doi.org/10.5281/zenodo.23248840> (CC BY 4.0). Inputs from other providers are
 listed in `docs/sources.yaml`.
 
 ## AI assistance
@@ -58,6 +58,15 @@ None of it is redistributable, so none of it is committed.
 
 Each analysis is a short sequence of scripts. Settings come from `config/<analysis>.yaml`, inputs from
 `config/paths.yaml`, and every run writes `run_config.json` beside its output.
+
+**Gauge records, first.** Some agency services (chiefly Brazil's ANA) write missing and future days as 0. Remove
+those placeholder zeros before any scoring; every evaluation in the paper uses the cleaned records:
+```bash
+python scripts/common/clean_insitu_placeholders.py --raw RAW_DIR --out CLEAN_DIR --capacity global_universe_v2.csv --log removed.csv
+```
+The rule (`swot_reservoir_storage.common.insitu_placeholders`) drops runs of exact zeros that start or end a record or
+that begin abruptly after a non-zero reading, and keeps zeros reached by a gradual decline. Point `insitu` in
+`config/paths.yaml` at `CLEAN_DIR`.
 
 **SWOTNOW**
 ```bash

@@ -156,6 +156,22 @@ it can be pushed.
   the SRTM elevation matching a SWOT-frame elevation `g` is `g + d`. Datum alignment is done in the area
   domain; matching curve shapes over a narrow, near-linear SWOT band is underdetermined and can latch
   onto noise.
+- Low-water months (`floor_extension`). Satellite area in dry months can fall below the relation's lowest
+  area: SRTM cannot see below the water surface it was flown over, and SWOT has not seen the lowest levels.
+  These months were left empty before product v5 (about 16% of months, concentrated in droughts). They are
+  now filled by extending the relation downward: elevation is a straight line in area, fitted to the lowest
+  `fit_fraction` of the area range, and storage is integrated from the floor, S(a) = S_floor - (m/2)(A_floor^2 - a^2).
+  The rule was fixed before testing and uses no gauge. Filled months carry `extended = True`; no other month
+  changes. Months above the relation's top (0.2%) stay empty. On gauged reservoirs outside GRanD the extended
+  months track the gauge and the series gains signal (share of the true swing reproduced) at the cost of
+  some added noise; anomaly NSE is nearly unchanged. Clipping those months to the floor value instead was
+  tested and rejected because it flattens droughts.
+- Low-water month cleaning (`floor_extension.median_window`, product v5.1). Before an extended month is
+  converted, its area is replaced by the centred median of that month and its two neighbours. Isolated
+  one-month dips in dry-season area are mostly satellite errors; the median removes about 40% of the noise
+  the extension adds while keeping its signal (correlation inside extended months 0.17 to 0.40). Which
+  months are extended is still decided on the raw area, so no in-range month changes. Applying the same
+  median to every month was tested and not adopted (it smooths real month-to-month variation).
 - The build is a single module so that there is exactly one `build_hybrid_curve`.
 
 ## Data paths
